@@ -138,9 +138,9 @@ class TypeCreationMixin:
     def _create_nested_model(self: "McpToolSpec", schema: dict, defs: dict) -> type:
         """Create a nested Pydantic model from an inline object schema."""
         import hashlib
+        import json
 
-        # Generate a unique model name based on schema content
-        schema_str = str(sorted(schema.get("properties", {}).keys()))
+        schema_str = json.dumps(schema, sort_keys=True, separators=(",", ":"))
         schema_hash = hashlib.md5(schema_str.encode()).hexdigest()[:8]
         model_name = f"NestedModel_{schema_hash}"
 

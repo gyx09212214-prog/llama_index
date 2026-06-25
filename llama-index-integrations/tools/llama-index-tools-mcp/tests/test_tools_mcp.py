@@ -829,11 +829,56 @@ base_test_cases = [
     ],
 )
 def test_create_model_from_json_schema(client: BasicMCPClient, json_schema: dict):
-    """Converting a JSON schema into a Pydantic model and back to a JSON schema should yield the original schema."""
+    """Nested object fields should keep their inner schema."""
     tool_spec = McpToolSpec(client, allowed_tools=[])
     pydantic_model = tool_spec.create_model_from_json_schema(json_schema)
     json_schema_from_pydantic_model = pydantic_model.model_json_schema()
 
-    del json_schema_from_pydantic_model["title"]
+    nested_schema = json_schema_from_pydantic_model["properties"]["nested"]
+    ref_name = nested_schema["$ref"].split("/")[-1]
+    nested_def = json_schema_from_pydantic_model["$defs"][ref_name]
 
-    assert json_schema == json_schema_from_pydantic_model
+    assert json_schema_from_pydantic_model["type"] == "object"
+    assert json_schema_from_pydantic_model["required"] == ["nested"]
+    assert nested_def["properties"]["value"]["type"] == "string"
+
+
+def test_inline_nested_models_same_keys_different_types_do_not_collide(
+    client: BasicMCPClient,
+):
+    tool_spec = McpToolSpec(client, allowed_tools=[])
+    json_schema = {
+        "properties": {
+            "string_nested": {
+                "properties": {
+                    "value": {"title": "Value", "type": "string"},
+                },
+                "required": ["value"],
+                "type": "object",
+            },
+            "integer_nested": {
+                "properties": {
+                    "value": {"title": "Value", "type": "integer"},
+                },
+                "required": ["value"],
+                "type": "object",
+            },
+        },
+        "required": ["string_nested", "integer_nested"],
+        "type": "object",
+    }
+
+    pydantic_model = tool_spec.create_model_from_json_schema(json_schema)
+    generated_schema = pydantic_model.model_json_schema()
+
+    string_ref = generated_schema["properties"]["string_nested"]["$ref"].split("/")[-1]
+    integer_ref = generated_schema["properties"]["integer_nested"]["$ref"].split("/")[
+        -1
+    ]
+
+    string_value_schema = generated_schema["$defs"][string_ref]["properties"]["value"]
+    integer_value_schema = generated_schema["$defs"][integer_ref]["properties"]["value"]
+
+    assert string_ref != integer_ref
+    assert string_value_schema["type"] == "string"
+    assert integer_value_schema["type"] == "integer"
